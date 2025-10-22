@@ -1,0 +1,30 @@
+syntax = "proto3";
+
+package classification;
+
+option go_package = "./classificationpb";
+
+service Classification {
+  rpc ClassifyText(ClassificationRequest) returns (ClassificationResponse) {}
+  rpc HealthCheck(HealthRequest) returns (HealthResponse) {}
+}
+
+message ClassificationRequest {
+  string text = 1;
+  string request_id = 2;
+}
+
+message ClassificationResponse {
+  string original_text = 1;
+  string classified_topic = 2;
+  int32 class_index = 3;
+  string processing_time = 4;
+  int32 neighbors_checked = 5;
+  string error = 6;
+}
+
+message HealthRequest {}
+
+message HealthResponse {
+  string status = 1;
+}
