@@ -99,54 +99,35 @@ Client → (HTTP) → LoadBalancer → (RPC) → Worker → (gRPC) → Python �
 
 ##  Architecture Diagram
 
-```text
-
-
-
-
-
-           ┌──────────────────────────────────────────────┐
-           │                    Client                    │
-           │   (HTTP POST /process {id, payload})         │
-           └──────────────────────────────┬───────────────┘
-                                          │ HTTP
-                                          ▼
-           ┌──────────────────────────────────────────────┐
-           │               LoadBalancer (Go)              │
-           │     Port 8080 (HTTP) / 8081 (RPC for workers)│
-           │  - Handles client HTTP requests              │
-           │  - Routes to available worker (RPC)          │
-           │  - Tracks worker health                      │
-           └──────────────────────────────┬───────────────┘
-                                          │ RPC
-                     ┌────────────────────┴─────────────────────┐
-                     │                                          │
-         ┌───────────────────────────┐           ┌───────────────────────────┐
-         │     WorkerNode (Go)       │           │     WorkerNode (Go)       │
-         │ RPC Port :9091            │           │ RPC Port :9092            │
-         │ - Receives jobs           │           │ - Receives jobs           │
-         │ - Calls Python via gRPC   │           │ - Calls Python via gRPC   │
-         └──────────────┬────────────┘           └──────────────┬────────────┘
-                        │ gRPC                              │ gRPC
-                        ▼                                   ▼
-              ┌──────────────────────────────────────────────┐
-              │       ClassificationServicer (Python)        │
-              │        Port 50051 (gRPC)                     │
-              │  - Performs text classification              │
-              │  - Returns results via gRPC                  │
-              └──────────────────────────────────────────────┘
-
-
-
-
-
+ 
 ```
-## Setup & Run Instructions
+  [ Client ] (HTTP POST /process)
+            |
+            | HTTP
+            ▼
+    [ LoadBalancer (Go) ]
+    (Port 8080 HTTP / 8081 RPC)
+    (Routes to available worker)
+            |
+    ┌───────┴───────┐
+    | RPC           | RPC
+    ▼               ▼
+[ WorkerNode 1 ]  [ WorkerNode 2 ]
+(Go, Port :9091)  (Go, Port :9092)
+    |               |
+    | gRPC          | gRPC
+    ▼               ▼
+[ PySvc 1 ]       [ PySvc 2 ]
+(Python, :50051)  (Python, :50052)
+(Classifies text) (Classifies text)
+```
 
 
+### Setup & Run Instructions
 
-Step 1: Run the Python Classification Service
+## Step 1: Run the Python Classification Service
 
+```bash
 # Navigate to your Python service directory
 cd ClassificationServicer
 
@@ -155,78 +136,71 @@ python -m venv venv
 source venv/bin/activate  # on Windows: venv\Scripts\activate
 
 # Install dependencies
-pip install -r requirements.txt  # or manually: pip install grpcio grpcio-tools pandas numpy
+pip install -r requirements.txt
+# or manually: pip install grpcio grpcio-tools pandas numpy
 
 # Start the Python gRPC service
 python ClassificationServicer.py
 
+```
+
+## Step 2: Run the Load Balancer
 
 
+```bash
 
-
-Step 2: Run the Load Balancer
 
 cd loadbalancer
 go run loadbalancer.go
 
+```
+## Step 3: Run a Worker Node
 
-
-
-
-
-Step 3: Run a Worker Node
-
-
-
+```bash
 cd GoWorker
 go run worker_grpc.go worker1 9091 localhost:50051
 
-
-
-worker_grpc.go <worker-id> <worker-port> <python-grpc-addr>
-
-
-go run worker_grpc.go worker1 9091 localhost:50051
+```
 
 
 ## Optional Improvements & Scalability Ideas
 
-✅ Performance & Scaling
+###  Performance & Scaling
 
-Load balancing strategy: Replace naive “first available worker” with round-robin, least busy, or load-weighted scheduling.
+* Load balancing strategy: Replace naive “first available worker” with round-robin, least busy, or load-weighted scheduling.
+* Worker pooling: Auto-scale workers using Kubernetes or Docker swarm.
+* Caching layer: Add Redis cache for repeated text classifications.
 
-Worker pooling: Auto-scale workers using Kubernetes or Docker swarm.
+###  Reliability
 
-Caching layer: Add Redis cache for repeated text classifications.
+* Health checks: Periodically verify that workers and Python service are alive.
+* Retry mechanisms: Handle transient worker or gRPC connection failures gracefully.
+* Circuit breaker pattern: Prevent cascading failures when Python service is down.
 
-✅ Reliability
+###  Observability
 
-Health checks: Periodically verify that workers and Python service are alive.
+* Prometheus/Grafana metrics: Track latency, throughput, and worker utilization.
+* Structured logging: Use zap or logrus in Go for JSON-based logs.
+* Tracing: Implement OpenTelemetry spans across HTTP → RPC → gRPC chain.
 
-Retry mechanisms: Handle transient worker or gRPC connection failures gracefully.
+###  Security
 
-Circuit breaker pattern: Prevent cascading failures when Python service is down.
+* Use TLS for gRPC communication.
+* Add API key authentication or JWT for the HTTP endpoint.
+* Restrict LoadBalancer’s RPC and Worker ports to internal networks only.
 
-✅ Observability
+###  Developer Experience
 
-Prometheus/Grafana metrics: Track latency, throughput, and worker utilization.
+* Use protobuf-based communication between LoadBalancer and Workers instead of Go RPC for consistency.
+* Use Envoy or gRPC Gateway to unify HTTP and gRPC APIs.
+* Containerize each component for consistent deployment (Docker + Docker Compose).
 
-Structured logging: Use zap or logrus in Go for JSON-based logs.
 
-Tracing: Implement OpenTelemetry spans across HTTP → RPC → gRPC chain.
 
-✅ Security
+## Important Note
 
-Use TLS for gRPC communication.
+The system is currently taking a longer time to analyze the text due to CPU speed limitations of the VPS plan.  
+To improve processing speed, you may use the **LZ4 compression algorithm** instead of **Gzip**.  
+This change can reduce the processing time by at least half; however, the trade-off will be **increased memory usage**.  
 
-Add API key authentication or JWT for the HTTP endpoint.
-
-Restrict LoadBalancer’s RPC and Worker ports to internal networks only.
-
-✅ Developer Experience
-
-Use protobuf-based communication between LoadBalancer and Workers instead of Go RPC for consistency.
-
-Use Envoy or gRPC Gateway to unify HTTP and gRPC APIs.
-
-Containerize each component for consistent deployment (Docker + Docker Compose).
+After implementing this change, it is recommended to fine-tune your **dataset** and **K values** to achieve the optimal balance between **accuracy** and **performance**.
